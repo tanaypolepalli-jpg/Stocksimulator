@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>AI Stock Simulator - Advanced</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body {
+    margin:0;
+    font-family: Arial, sans-serif;
+    background: linear-gradient(135deg, #1f1c2c, #928dab);
+    color: #fff;
+}
+h1 { text-align:center; margin:15px 0; }
+.container { display:flex; flex-wrap:wrap; }
+.stocks { flex:3; padding:15px; max-height:70vh; overflow-y:scroll; border-right:1px solid #555; background: rgba(0,0,0,0.3); }
+.stock { display:flex; justify-content:space-between; margin:5px 0; padding:8px; border-bottom:1px solid #444; border-radius:5px; }
+.portfolio { flex:1; padding:15px; border-left:1px solid #555; background: rgba(0,0,0,0.3); }
+button { padding:5px 10px; margin-left:5px; border:none; border-radius:4px; cursor:pointer; }
+button.buy { background:#16a34a; color:white; }
+button.sell { background:#dc2626; color:white; }
+#tutor { margin-top:20px; padding:10px; border:1px solid #555; background: rgba(0,0,0,0.5); border-radius:5px; }
+input { padding:5px; width:90%; margin-top:5px; border-radius:4px; border:none; }
+#log { max-height:200px; overflow-y:scroll; margin-top:10px; border:1px solid #444; padding:5px; background: rgba(0,0,0,0.2); border-radius:5px; }
+canvas { margin-top:20px; background: rgba(0,0,0,0.3); border-radius:5px; padding:10px; }
+</style>
+</head>
+<body>
+
+<h1>📈 AI Stock Simulator - Advanced</h1>
+
+<div class="container">
+    <div class="stocks" id="stocks"></div>
+    <div class="portfolio">
+        <h3>💰 Cash: $<span id="cash">100000</span></h3>
+        <h3>📊 Net Worth: $<span id="networth">100000</span></h3>
+        <h3>📝 Trade Log:</h3>
+        <div id="log"></div>
+        <canvas id="netChart" width="300" height="200"></canvas>
+        <div id="tutor">
+            <h3>🤖 AI Tutor</h3>
+            <div id="hint">Welcome! Start trading and watch your risk.</div>
+            <input id="question" placeholder="Ask me anything about stocks or strategy">
+            <button onclick="askAI()">Ask</button>
+        </div>
+    </div>
+</div>
+
+<script>
+// ----- Initialize -----
+const stockSymbols = [
+"AAPL","MSFT","GOOGL","AMZN","TSLA","META","NVDA","JPM","V","DIS",
+"PYPL","NFLX","ADBE","INTC","CSCO","PEP","KO","PFE","NKE","ORCL",
+"CRM","ABNB","BABA","UBER","LYFT","SHOP","SQ","TWTR","SNAP","SPOT",
+"AMD","IBM","QCOM","GE","T","XOM","CVX","BA","CAT","HON","MMM",
+// add more until 200...
+"VZ","BKNG","TMUS","ADP","AMGN","LMT","GS","DE","BLK","SYK",
+"CL","NOW","ISRG","CME","MO","MDT","ZTS","SHW","SPG","ADI",
+"CSX","NSC","FDX","LRCX","ETN","TGT","PNC","AON","BDX","DUK",
+"SO","EXC","PEG","SRE","KMB","CLX","WM","ECL","APD","AVY",
+"NEM","CTSH","CTAS","HLT","MAR","RCL","CCL","UAL","DAL","ALK",
+"LUV","HPE","HPQ","NTAP","XLNX","AVGO","MU","TXN","MCHP","ON",
+"AMAT","KLAC","LVS","WYNN","MGM","CZR","RMD","BSX","ZBH","EW",
+"DHR","IQV","MTD","HCA","UHS","ANTM","CNC","CI","HUM","UNH",
+"DG","DLTR","ROST","JWN","TJX","KSS","LB","BBY","DGX","LH",
+"BAX","ALXN","VRTX","REGN","BIIB","INCY","SGEN","MRNA","BNTX","PINS",
+"ROKU","ETSY","TWLO","ZM","DOCU","OKTA","CRWD","NET","ZS","PANW",
+"COIN","BIT","MSTR","RIOT","TSM","ASML","STM","QRVO","SWKS","NXPI","ADBE"
+];
+
+let stocks = [];
+let cash = 100000;
+let portfolio = {};
+let lossStreak = 0;
+let netHistory = [];
+
+// Initialize stocks with random prices
+stockSymbols.forEach(sym=>{
+    let price = Math.random()*500 + 20; 
+    stocks.push({symbol:sym, price});
+    portfolio[sym] = {shares:0, buyHistory:[]};
+    netHistory.push(cash);
+});
+
+// Chart.js setup
+const ctx = document.getElementById('netChart').getContext('2d');
+const netChart = new Chart(ctx, {
+    type:'line',
+    data:{
+        labels: Array(stocks.length).fill(''),
+        datasets:[{
+            label:'Net Worth',
+            data:[cash],
+            borderColor:'#16a34a',
+            backgroundColor:'rgba(22,163,74,0.2)',
+            fill:true,
+            tension:0.3
+        }]
+    },
+    options:{
+        responsive:true,
+        plugins:{legend:{display:false}},
+        scales:{x:{display:false}}
+    }
+});
+
+// ----- Render Stocks -----
+function renderStocks(){
+    const div = document.getElementById("stocks");
+    div.innerHTML = "";
+    stocks.forEach(s=>{
+        let stockDiv = document.createElement("div");
+        stockDiv.className = "stock";
+        stockDiv.innerHTML = `
+        <span>${s.symbol}: $${s.price.toFixed(2)}</span>
+        <span>
+        <button class="buy" onclick="buy('${s.symbol}')">Buy</button>
+        <button class="sell" onclick="sell('${s.symbol}')">Sell</button>
+        </span>
+        `;
+        div.appendChild(stockDiv);
+    });
+    updatePortfolio();
+}
+
+// ----- Update Portfolio -----
+function updatePortfolio(){
+    let net = cash;
+    stocks.forEach(s=>net += portfolio[s.symbol].shares * s.price);
+    document.getElementById("cash").innerText = cash.toFixed(2);
+    document.getElementById("networth").innerText = net.toFixed(2);
+
+    // update chart
+    netHistory.push(net);
+    netChart.data.labels.push('');
+    netChart.data.datasets[0].data.push(net);
+    if(netHistory.length>50){
+        netChart.data.labels.shift();
+        netChart.data.datasets[0].data.shift();
+    }
+    netChart.update();
+}
+
+// ----- Logging -----
+function log(msg){
+    const div = document.getElementById("log");
+    div.innerHTML += msg + "<br>";
+    div.scrollTop = div.scrollHeight;
+}
+
+// ----- Buy/Sell -----
+function buy(sym){
+    let stock = stocks.find(s=>s.symbol===sym);
+    if(cash >= stock.price){
+        cash -= stock.price;
+        portfolio[sym].shares++;
+        portfolio[sym].buyHistory.push(stock.price);
+        log(`Bought 1 ${sym} at $${stock.price.toFixed(2)}`);
+    }
+    analyze();
+    updatePortfolio();
+}
+function sell(sym){
+    let stock = stocks.find(s=>s.symbol===sym);
+    if(portfolio[sym].shares>0){
+        portfolio[sym].shares--;
+        cash += stock.price;
+        let buyPrice = portfolio[sym].buyHistory.shift();
+        if(stock.price < buyPrice) lossStreak++;
+        else lossStreak=0;
+        log(`Sold 1 ${sym} at $${stock.price.toFixed(2)}`);
+    }
+    analyze();
+    updatePortfolio();
+}
+
+// ----- AI Tutor -----
+function analyze(){
+    let hint="";
+    if(lossStreak>=3) hint="AI Tutor: You are selling at a loss repeatedly. Consider patience!";
+    else if(cash<5000) hint="AI Tutor: Low cash! Consider keeping liquidity.";
+    else hint="AI Tutor: Diversify and watch price trends.";
+    document.getElementById("hint").innerText = hint;
+}
+
+function askAI(){
+    let q = document.getElementById("question").value.toLowerCase();
+    let resp="";
+    if(q.includes("trend")||q.includes("pattern")) resp="AI Tutor: Look for patterns over time, higher highs and higher lows.";
+    else if(q.includes("risk")||q.includes("diversify")) resp="AI Tutor: Spread your investment across multiple stocks.";
+    else if(q.includes("strategy")||q.includes("plan")) resp="AI Tutor: Combine long-term holds with short-term trades.";
+    else if(q.includes("loss")||q.includes("sell")) resp="AI Tutor: Cut losses early but let winners run.";
+    else if(q.includes("buy")||q.includes("entry")) resp="AI Tutor: Consider buying in small amounts to average your entry price.";
+    else if(q.includes("cash")||q.includes("liquidity")) resp="AI Tutor: Keep some cash for opportunities.";
+    else {
+        // Dynamic portfolio advice
+        let riskyStocks = Object.values(portfolio).filter(p=>p.shares>50);
+        if(riskyStocks.length>0) resp="AI Tutor: Heavy positions detected! Consider diversifying.";
+        else if(cash<5000) resp="AI Tutor: Cash is low, think carefully before buying.";
+        else resp="AI Tutor: Monitor trends and make thoughtful decisions.";
+    }
+    document.getElementById("hint").innerText = resp;
+}
+
+// ----- Simulate Market Prices -----
+function updatePrices(){
+    stocks.forEach(s=>{
+        let change = (Math.random()-0.5)*s.price*0.02;
+        s.price = Math.max(1,s.price+change);
+    });
+    renderStocks();
+}
+
+renderStocks();
+setInterval(updatePrices,2000);
+</script>
+
+</body>
+</html>
